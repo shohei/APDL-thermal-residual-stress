@@ -162,6 +162,8 @@ TIME, 1
 SOLVE
 ```
 
+![](image/temp1_static.png)
+
 **LS2: 冷却状態**
 
 ```apdl
@@ -170,6 +172,7 @@ D, ALL, TEMP, 20       ! 全ノード → 20°C
 TIME, 2
 SOLVE
 ```
+![](image/temp2_static.png)
 
 > 600°C の加熱で期待される熱応力:
 > `σ = E × α × ΔT = 206,000 × 1.2E-5 × 580 ≈ 1,434 MPa`
