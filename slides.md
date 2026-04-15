@@ -297,6 +297,14 @@ PRNSOL, EPPL, COMP     ! 塑性ひずみを数値出力
 塑性ひずみ:   上部に集中して分布
 ```
 
+#### 残留応力
+![](image/von_mises.png)
+
+#### 塑性ひずみ
+![](image/plastic_strain.png)
+
+
+
 ---
 
 ## 10. まとめ
