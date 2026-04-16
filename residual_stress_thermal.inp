@@ -1,62 +1,63 @@
-!==============================================================
-! 熱応力解析による残留応力計算 APDLスクリプト
-! 解析フロー: 熱過渡解析 → 構造静解析（シーケンシャル連成）
-!==============================================================
+!==============================================================================
+! Residual Stress Calculation Script via Thermal-Structural Analysis
+! Analysis Flow: Transient Thermal Analysis → Static Structural Analysis (Sequential Coupling)
+!==============================================================================
 /CLEAR
 /PREP7
 
+!------------------------------------------------------------------------------
+! 1. Definition of Material Properties (Example: Structural Steel SS400)
 !--------------------------------------------------------------
-! 1. 材料定数の定義（例：鋼材 SS400）
-!--------------------------------------------------------------
-MP,EX,   1, 206E3      ! ヤング率 [MPa]
-MP,NUXY, 1, 0.3        ! ポアソン比
-MP,ALPX, 1, 1.2E-5     ! 熱膨張係数 [1/°C]
-MP,KXX,  1, 50.0       ! 熱伝導率 [W/(m·°C)]
-MP,DENS, 1, 7850E-12   ! 密度 [t/mm³]
-MP,C,    1, 490E6      ! 比熱 [N·mm/(t·°C)] ← mm-t-s単位: 490 J/(kg·°C) × 10^6
+MP,EX,   1, 206E3       ! Young's Modulus [MPa]
+MP,NUXY, 1, 0.3         ! Poisson's Ratio
+MP,ALPX, 1, 1.2E-5      ! Coefficient of Thermal Expansion [1/°C]
+MP,KXX,  1, 50.0        ! Thermal Conductivity [W/(m·°C)]
+MP,DENS, 1, 7850E-12    ! Density [t/mm³]
+MP,C,    1, 490E6       ! Specific Heat [N·mm/(t·°C)] 
+                        ! Note: mm-t-s units (490 J/(kg·°C) × 10^6)
 
-! 降伏応力（バイリニア等方硬化）
+! Yield Strength (Bilinear Isotropic Hardening - BISO)
 TB,BISO,1
-TBDATA,1, 250,         ! 降伏応力 [MPa]
-TBDATA,2, 1500         ! 接線係数 [MPa]
+TBDATA,1, 250           ! Yield Strength [MPa]
+TBDATA,2, 1500          ! Tangent Modulus [MPa]
 
+!------------------------------------------------------------------------------
+! 2. Geometry and Meshing (Rectangular Cross-Section Model)
 !--------------------------------------------------------------
-! 2. ジオメトリ・メッシュの作成（矩形断面モデル）
-!--------------------------------------------------------------
-RECTNG, 0, 100, 0, 50  ! 100mm × 50mm の矩形
+RECTNG, 0, 100, 0, 50   ! 100mm × 50mm Rectangle
 
-ET,1, PLANE55          ! 熱解析要素（2D 平面）
-ESIZE, 5               ! 要素サイズ 5mm
+ET,1, PLANE55           ! Thermal Element (2D Plane)
+ESIZE, 5                ! Element Size: 5mm
 AMESH, ALL
 
-!--------------------------------------------------------------
-! 3. 熱解析（定常2状態: 加熱LS1 → 冷却LS2）
-!    ※ HFLUXでは十分なΔTを得にくいため温度BCで直接指定
+!------------------------------------------------------------------------------
+! 3. Thermal Analysis (Two States: Heating LS1 → Cooling LS2)
+!    *Note: Using Temperature BCs directly to ensure sufficient ΔT 
 !--------------------------------------------------------------
 /SOLU
-ANTYPE, STATIC         ! 定常熱解析
+ANTYPE, STATIC          ! Steady-state Thermal Analysis
 
-! --- LS1: 加熱状態（上部10mmに高温を適用）---
-NSEL, S, LOC, Y, 40, 50  ! 上部10mm領域（溶接高温域）
-D, ALL, TEMP, 600        ! 600°C（降伏応力を超える熱応力を発生させる）
+! --- LS1: Heating State (Apply high temperature to top 10mm) ---
+NSEL, S, LOC, Y, 40, 50 ! Select top 10mm region (Welding Heat Affected Zone)
+D, ALL, TEMP, 600       ! 600°C (To generate thermal stress exceeding yield strength)
 ALLSEL
 NSEL, S, LOC, Y, 0
-D, ALL, TEMP, 20         ! 下面は室温に固定
+D, ALL, TEMP, 20        ! Fix bottom surface at room temperature
 ALLSEL
 TIME, 1
 SOLVE
 
-! --- LS2: 冷却状態（全体が室温に戻る）---
-DDELE, ALL, TEMP         ! 全温度BC解除
+! --- LS2: Cooling State (Return whole model to room temperature) ---
+DDELE, ALL, TEMP        ! Remove all temperature boundary conditions
 ALLSEL
-D, ALL, TEMP, 20         ! 全ノードを室温に戻す
+D, ALL, TEMP, 20        ! Return all nodes to room temperature
 ALLSEL
 TIME, 2
 SOLVE
 
 FINISH
 
-! 温度分布をファイルに保存
+! Save temperature distribution to file
 /POST1
 SET, 1, 1
 /OUTPUT, temp_result_heat, txt
@@ -65,85 +66,84 @@ PRNSOL, TEMP
 
 FINISH
 
-!--------------------------------------------------------------
-! 4. 要素タイプを構造要素に切り替え
+!------------------------------------------------------------------------------
+! 4. Switch Element Types to Structural Elements
 !--------------------------------------------------------------
 /PREP7
-ETCHG, TTS             ! 熱要素 → 構造要素へ変換（PLANE55 → PLANE42）
+ETCHG, TTS              ! Convert Thermal elements to Structural (PLANE55 → PLANE182/42)
 
-! 平面ひずみ設定（板厚方向を拘束）
-KEYOPT, 1, 3, 2        ! 平面ひずみ
+! Plane Strain Setting (Constraint in thickness direction)
+KEYOPT, 1, 3, 2         ! Plane Strain option
 
-! 材料の構造特性（再定義）
+! Structural Properties of Materials (Redefinition)
 MP,EX,   1, 206E3
 MP,NUXY, 1, 0.3
 MP,ALPX, 1, 1.2E-5
 
-!--------------------------------------------------------------
-! 5. 構造解析（準静的過渡解析）による残留応力計算
-!    ※ STATIC+LDREAD(LAST) では冷却後温度≈TREF となり応力ゼロになるため
-!      加熱LS1 → 冷却LS2 の温度履歴を順番に読み込む
+!------------------------------------------------------------------------------
+! 5. Residual Stress Calculation via Structural Analysis (Quasi-static)
+!    *Read heating LS1 → cooling LS2 temperature history sequentially
 !--------------------------------------------------------------
 /SOLU
-ANTYPE, TRANS          ! 過渡解析
-TIMINT, OFF            ! 時間積分オフ → 準静的（慣性力無視）
+ANTYPE, TRANS           ! Transient Analysis
+TIMINT, OFF             ! Time integration OFF → Quasi-static (Ignores inertia)
 
-! 参照温度（ひずみゼロ基準温度）
-TREF, 20               ! 20°C を無ひずみ参照温度
+! Reference Temperature (Zero-strain temperature)
+TREF, 20                ! 20°C as the strain-free reference temperature
 
-! 変位拘束（剛体変位防止）
+! Displacement Constraints (Prevent Rigid Body Motion)
 NSEL, S, LOC, X, 0
-D, ALL, UX, 0          ! 左端：X方向拘束
+D, ALL, UX, 0           ! Left edge: Constrained in X-direction
 ALLSEL
 
 NSEL, S, LOC, Y, 0
 NSEL, R, LOC, X, 0
-D, ALL, UY, 0          ! 左下コーナー：Y方向拘束
+D, ALL, UY, 0           ! Bottom-left corner: Constrained in Y-direction
 ALLSEL
 
-! 非線形解析設定
-NLGEOM, ON             ! 大変形考慮
-AUTOTS, ON
-CNVTOL, F, , 0.001     ! 力の収束判定
+! Nonlinear Analysis Settings
+NLGEOM, ON              ! Large Deflection effects
+AUTOTS, ON              ! Automatic Time Stepping
+CNVTOL, F, , 0.001      ! Force Convergence Tolerance
 
-! --- LS1: 加熱ピーク時の温度を読み込み（降伏・塑性変形が発生）---
-LDREAD, TEMP, 1, LAST, , , , RTH  ! 熱解析LS1の最終温度
+! --- LS1: Read peak heating temperature (Induces yielding/plastic deformation) ---
+LDREAD, TEMP, 1, LAST, , , , RTH  ! Read final temperature from Thermal LS1
 TIME, 10
 NSUBST, 20, 100, 10
 SOLVE
 
-! --- LS2: 冷却後の温度を読み込み（残留応力が固定される）---
-LDREAD, TEMP, 2, LAST, , , , RTH  ! 熱解析LS2の最終温度（≈室温）
+! --- LS2: Read post-cooling temperature (Locks in residual stress) ---
+LDREAD, TEMP, 2, LAST, , , , RTH  ! Read final temperature from Thermal LS2 (≈ Room Temp)
 TIME, 300
 NSUBST, 20, 100, 10
 SOLVE
 
 FINISH
 
-!--------------------------------------------------------------
-! 6. 結果の後処理
+!------------------------------------------------------------------------------
+! 6. Post-Processing of Results
 !--------------------------------------------------------------
 /POST1
 SET, LAST
 
-! フォン・ミーゼス相当応力
+! Von Mises Equivalent Stress
 PLNSOL, S, EQV, 0, 1.0
 
-! 主応力
-PLNSOL, S, 1           ! 第1主応力
-PLNSOL, S, 3           ! 第3主応力
+! Principal Stresses
+PLNSOL, S, 1            ! 1st Principal Stress
+PLNSOL, S, 3            ! 3rd Principal Stress
 
-! x, y 方向応力
+! Stress Components in X and Y directions
 PLNSOL, S, X
 PLNSOL, S, Y
 
-! 塑性ひずみ（残留応力の指標）
+! Plastic Strain (Indicator of Residual Stress)
 PLNSOL, EPPL, EQV
 
-! 数値結果を出力
+! Output Numerical Results to File
 /OUTPUT, residual_stress_result, txt
-PRNSOL, S, COMP        ! 応力成分
-PRNSOL, EPPL, COMP     ! 塑性ひずみ成分
+PRNSOL, S, COMP         ! Stress components
+PRNSOL, EPPL, COMP      ! Plastic strain components
 /OUTPUT
 
 FINISH
